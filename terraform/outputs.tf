@@ -23,6 +23,11 @@ output "cloudwatch_log_group_arn" {
   value       = module.transfer_logs.arn
 }
 
+output "sftp_security_group_id" {
+  description = "ID of the security group attached to the VPC endpoint (null if VPC endpoint is disabled)"
+  value       = var.enable_vpc_endpoint ? module.sftp_sg[0].id : null
+}
+
 output "sftp_private_key" {
   description = "Auto-generated private key for testing/dev fallback (null when client-provided key is used)"
   value       = length(tls_private_key.tls_private_key) > 0 ? tls_private_key.tls_private_key[0].private_key_pem : null

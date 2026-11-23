@@ -1,186 +1,3 @@
-# # -----------------------------------------------------------------------------------------
-# # TLS private key generation for SFTP user
-# # -----------------------------------------------------------------------------------------
-# resource "tls_private_key" "tls_private_key" {
-#   algorithm = "RSA"
-#   rsa_bits  = 4096
-# }
-
-# # -----------------------------------------------------------------------------------------
-# # Random ID configuration
-# # -----------------------------------------------------------------------------------------
-# resource "random_id" "bucket_suffix" {
-#   byte_length = 4
-# }
-
-# # -----------------------------------------------------------------------------------------
-# # S3 bucket for storing uploaded files
-# # -----------------------------------------------------------------------------------------
-# module "storage_bucket" {
-#   source        = "./modules/s3"
-#   bucket_name   = "sftp-bucket-${random_id.bucket_suffix.hex}"
-#   objects       = []
-#   bucket_policy = ""
-#   cors = [
-#     {
-#       allowed_headers = ["*"]
-#       allowed_methods = ["GET"]
-#       allowed_origins = ["*"]
-#       max_age_seconds = 3000
-#     },
-#     {
-#       allowed_headers = ["*"]
-#       allowed_methods = ["PUT"]
-#       allowed_origins = ["*"]
-#       max_age_seconds = 3000
-#     }
-#   ]
-#   versioning_enabled = "Enabled"
-#   force_destroy      = true
-# }
-
-# # -----------------------------------------------------------------------------------------
-# # IAM configuration for Transfer family
-# # -----------------------------------------------------------------------------------------
-# module "transfer_role" {
-#   source             = "./modules/iam"
-#   role_name          = "transfer-family-s3-role"
-#   role_description   = "transfer-family-s3-role"
-#   policy_name        = "transfer-family-s3-role-policy"
-#   policy_description = "transfer-family-s3-role-policy"
-#   assume_role_policy = <<EOF
-#     {
-#         "Version": "2012-10-17",
-#         "Statement": [
-#             {
-#                 "Action": "sts:AssumeRole",
-#                 "Effect": "Allow",
-#                 "Principal": {
-#                   "Service": "transfer.amazonaws.com"
-#                 }                
-#             }
-#         ]
-#     }
-#     EOF
-#   policy             = <<EOF
-#     {
-#         "Version": "2012-10-17",
-#         "Statement": [
-#             {
-#                 "Action": [
-#                   "s3:ListBucket",
-#                   "s3:GetBucketLocation"
-#                 ],
-#                 "Resource": "${module.storage_bucket.arn}",
-#                 "Effect": "Allow"
-#             },
-#             {
-#                 "Action": [
-#                   "s3:PutObject",
-#                   "s3:GetObject",
-#                   "s3:DeleteObject",
-#                   "s3:GetObjectVersion",
-#                   "s3:DeleteObjectVersion"
-#                 ],
-#                 "Resource": "${module.storage_bucket.arn}/*",
-#                 "Effect": "Allow"
-#             }            
-#         ]
-#     }
-#     EOF
-# }
-
-# module "transfer_logs" {
-#   source            = "./modules/cloudwatch/cloudwatch-log-group"
-#   log_group_name    = "/aws/transfer/sftp-server"
-#   retention_in_days = 30
-# }
-
-# module "transfer_logging_role" {
-#   source             = "./modules/iam"
-#   role_name          = "transfer-family-logging-role"
-#   role_description   = "transfer-family-logging-role"
-#   policy_name        = "transfer-family-logging-role-policy"
-#   policy_description = "transfer-family-logging-role-policy"
-#   assume_role_policy = <<EOF
-#     {
-#         "Version": "2012-10-17",
-#         "Statement": [
-#             {
-#                 "Action": "sts:AssumeRole",
-#                 "Effect": "Allow",
-#                 "Principal": {
-#                   "Service": "transfer.amazonaws.com"
-#                 }                
-#             }
-#         ]
-#     }
-#     EOF
-#   policy             = <<EOF
-#     {
-#         "Version": "2012-10-17",
-#         "Statement": [
-#               {
-#                 "Effect": "Allow",
-#                 "Action": [
-#                   "logs:CreateLogStream",
-#                   "logs:PutLogEvents"
-#                 ],
-#                 "Resource": "${module.transfer_logs.arn}:*"
-#               },
-#               {
-#                 "Effect": "Allow",
-#                 "Action": [
-#                   "logs:CreateLogGroup"
-#                 ],
-#                 "Resource": "${module.transfer_logs.arn}"
-#               }        
-#         ]
-#     }
-#     EOF
-# }
-
-# # -----------------------------------------------------------------------------------------
-# # Transfer family configuration
-# # -----------------------------------------------------------------------------------------
-# module "transfer_family" {
-#   source = "./modules/transfer-family"
-
-#   # Server Configuration
-#   server_name            = "sftp-server"
-#   identity_provider_type = "SERVICE_MANAGED"
-#   protocols              = ["SFTP"]
-#   endpoint_type          = "PUBLIC"
-#   domain                 = "S3"
-#   logging_role_arn       = module.transfer_logging_role.arn
-
-#   # User Configuration
-#   user_name           = var.sftp_user_name
-#   user_role_arn       = module.transfer_role.arn
-#   home_directory      = "/${module.storage_bucket.id}"
-#   home_directory_type = "LOGICAL"
-
-#   home_directory_mappings = [
-#     {
-#       entry  = "/"
-#       target = "/${module.storage_bucket.id}"
-#     }
-#   ]
-
-#   # SSH Key Configuration
-#   ssh_public_key = trimspace(tls_private_key.tls_private_key.public_key_openssh)
-
-#   # Tags
-#   tags = {
-#     Name = "sftp-server"
-#   }
-# }
-
-# -----------------------------------------------------------------------------------------
-# SSH Key Management:
-# In Production: Clients provide their own public key via var.ssh_public_key.
-# Fallback: Generates RSA 4096-bit key only if var.ssh_public_key is not supplied.
-# -----------------------------------------------------------------------------------------
 resource "tls_private_key" "tls_private_key" {
   count     = var.create_ssh_key && (var.ssh_public_key == null || var.ssh_public_key == "") ? 1 : 0
   algorithm = "RSA"
@@ -209,7 +26,7 @@ module "storage_bucket" {
   objects            = []
   cors               = [] # Disabled wildcard CORS for SFTP backend security
   versioning_enabled = "Enabled"
-  force_destroy      = false # Production safety: prevent accidental bucket deletion
+  force_destroy      = true
 
   # Explicit S3 Public Access Block enforcement
   block_public_acls       = true
@@ -376,30 +193,37 @@ module "transfer_logging_role" {
 # -----------------------------------------------------------------------------------------
 # Security Group for VPC Endpoint (Restricting SFTP port 22 access by CIDR)
 # -----------------------------------------------------------------------------------------
-resource "aws_security_group" "sftp_sg" {
-  count       = var.enable_vpc_endpoint ? 1 : 0
-  name        = "sftp-transfer-sg"
-  description = "Control SFTP traffic on port 22 with IP allowlist"
-  vpc_id      = var.vpc_id
+module "sftp_sg" {
+  source = "./modules/security-groups"
+  count  = var.enable_vpc_endpoint ? 1 : 0
 
-  ingress {
-    description = "Allow SFTP access from authorized CIDRs only"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = length(var.allowed_cidr_blocks) > 0 ? var.allowed_cidr_blocks : ["0.0.0.0/0"]
-  }
+  name   = "sftp-transfer-sg"
+  vpc_id = var.vpc_id
 
-  egress {
-    description = "Allow outbound traffic"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+  ingress_rules = [
+    {
+      description     = "Allow SFTP access from authorized CIDRs only"
+      from_port       = 22
+      to_port         = 22
+      protocol        = "tcp"
+      security_groups = []
+      cidr_blocks     = length(var.allowed_cidr_blocks) > 0 ? var.allowed_cidr_blocks : ["0.0.0.0/0"]
+    }
+  ]
+
+  egress_rules = [
+    {
+      description = "Allow outbound traffic"
+      from_port   = 0
+      to_port     = 0
+      protocol    = "-1"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
+  ]
 
   tags = {
-    Name = "sftp-transfer-security-group"
+    Name        = "sftp-transfer-security-group"
+    Environment = "production"
   }
 }
 
@@ -421,7 +245,7 @@ module "transfer_family" {
   endpoint_details = var.enable_vpc_endpoint ? {
     vpc_id             = var.vpc_id
     subnet_ids         = var.subnet_ids
-    security_group_ids = [aws_security_group.sftp_sg[0].id]
+    security_group_ids = [module.sftp_sg[0].id]
   } : null
 
   # User Configuration (Sandboxed Logical Home Directory)

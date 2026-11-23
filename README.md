@@ -112,7 +112,7 @@ Production-grade, modular Terraform infrastructure for deploying an enterprise-h
 
 | Variable | Description | Type | Default | Production Recommendation |
 |---|---|---|---|---|
-| `region` | AWS Deployment Region | `string` | `"ap-south-1"` | Set to your target deployment region. |
+| `region` | AWS Deployment Region | `string` | `"us-east-1"` | Set to your target deployment region. |
 | `sftp_user_name` | SFTP Username | `string` | - (Required) | Unique per partner or service account. |
 | `create_ssh_key` | Register an SSH public key for user | `bool` | `true` | Set `true` for SFTP SSH authentication. |
 | `ssh_public_key` | Client OpenSSH Public Key | `string` | `null` | **Pass client's public key** (`id_ed25519.pub`). Avoids storing private key in state. |
@@ -146,7 +146,7 @@ terraform {
   backend "s3" {
     bucket         = "your-company-terraform-state-prod"
     key            = "aws-transfer-family/terraform.tfstate"
-    region         = "ap-south-1"
+    region         = "us-east-1"
     dynamodb_table = "terraform-state-lock"
     encrypt        = true
   }
@@ -168,7 +168,7 @@ cat sftp-client-key.pub
 
 Add the public key into [`terraform/terraform.tfvars`](file:///home/shiv/mohit/aws-transfer-family/terraform/terraform.tfvars):
 ```hcl
-region         = "ap-south-1"
+region         = "us-east-1"
 sftp_user_name = "partner-prod-user"
 ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... partner-sftp-key"
 
@@ -223,7 +223,7 @@ sftp -i sftp-client-key <sftp-username>@<server-endpoint>
 
 Example:
 ```bash
-sftp -i sftp-client-key partner-prod-user@s-0123456789abcdef0.server.transfer.ap-south-1.amazonaws.com
+sftp -i sftp-client-key partner-prod-user@s-0123456789abcdef0.server.transfer.us-east-1.amazonaws.com
 ```
 
 ### 2. File Transfer Operations

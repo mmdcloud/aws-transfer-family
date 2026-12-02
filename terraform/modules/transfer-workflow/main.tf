@@ -107,7 +107,7 @@ resource "aws_iam_role_policy_attachment" "workflow_execution" {
 # On-Upload Managed Workflow (Runs upon completed file upload)
 # -----------------------------------------------------------------------------------------
 resource "aws_transfer_workflow" "on_upload" {
-  description = "Production post-upload workflow: tag ingested objects, optional validation, optional archive copy, and exception isolation"
+  description = "Production post-upload workflow for tagging validation archiving and exception handling"
 
   steps {
     type = "TAG"
@@ -179,7 +179,7 @@ resource "aws_transfer_workflow" "on_upload" {
 # On-Partial-Upload Managed Workflow (Runs when SFTP session drops mid-transfer)
 # -----------------------------------------------------------------------------------------
 resource "aws_transfer_workflow" "on_partial_upload" {
-  description = "Production partial-upload workflow: tag incomplete files so downstream pipelines ignore them"
+  description = "Production partial-upload workflow for tagging incomplete SFTP transfers"
 
   steps {
     type = "TAG"

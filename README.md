@@ -75,7 +75,7 @@ Production-grade, modular Terraform infrastructure for deploying an enterprise-h
 - **AWS CLI**: `v2.x` configured with administrative or Transfer/S3 deployment permissions
 - **OpenSSH Client**: For SFTP connection and ED25519 key generation
 - **Terraform Providers**:
-  - `hashicorp/aws` (~> 5.0)
+  - `hashicorp/aws` (~> 6.0)
   - `hashicorp/tls` (~> 4.0)
   - `hashicorp/random` (~> 3.5)
 
@@ -99,9 +99,13 @@ Production-grade, modular Terraform infrastructure for deploying an enterprise-h
         │   ├── cloudwatch-alarm/   # Metric alarm for auth failures & transfer errors
         │   └── cloudwatch-log-group/# Audit log group with retention & KMS support
         ├── iam/                    # Least-privilege IAM roles & policies
-        ├── s3/                     # Hardened S3 bucket module (encryption, policies)
-        ├── secrets-manager/        # AWS Secrets Manager module (for Custom IdP)
-        └── transfer-family/        # AWS Transfer Family server, users, and policies
+        ├── s3/                     # Hardened S3 bucket module (encryption, policies, CORS)
+        ├── secrets-manager/        # AWS Secrets Manager module
+        ├── security-groups/        # Reusable VPC Security Group module
+        ├── transfer-connector/     # Outbound SFTP Connector (Secrets Manager + VPC Lattice)
+        ├── transfer-family/        # AWS Transfer Family server, users, and policies
+        ├── transfer-web-app/       # Browser Web App (IAM Identity Center + S3 Access Grants)
+        └── transfer-workflow/      # Managed Workflows (on_upload & on_partial_upload)
 ```
 
 ---
@@ -121,6 +125,17 @@ Production-grade, modular Terraform infrastructure for deploying an enterprise-h
 | `subnet_ids` | VPC Subnet IDs | `list(string)`| `[]` | Multi-AZ public or private subnets. |
 | `allowed_cidr_blocks` | Permitted SFTP Client CIDRs | `list(string)`| `[]` | Whitelist client static IPs (e.g., `["203.0.113.10/32"]`). |
 | `log_retention_days` | CloudWatch Log Retention | `number` | `90` | Minimum `90` (or `365` for PCI-DSS/HIPAA). |
+| `enable_workflow` | Enable Managed Workflows | `bool` | `true` | Tags, archives, and optionally scans uploaded/partial files. |
+| `enable_workflow_archive_copy` | Copy uploads to archive prefix | `bool` | `true` | Copies validated uploads to `workflow_archive_prefix`. |
+| `workflow_archive_prefix` | Archive S3 key prefix | `string` | `"processed/"` | Trailing slash preserves uploaded filename. |
+| `workflow_custom_lambda_arn` | Custom validation Lambda ARN | `string` | `null` | Attach malware scanner or ETL validation Lambda. |
+| `enable_sftp_connector` | Enable outbound SFTP Connector | `bool` | `false` | Set `true` to push/pull files with external partner SFTP servers. |
+| `connector_url` | Remote partner SFTP URL | `string` | `null` | e.g. `sftp://sftp.partner.com` (omit if using VPC Lattice). |
+| `connector_trusted_host_keys` | Partner SSH host public keys | `list(string)`| `[]` | Required for remote SFTP host verification. |
+| `enable_web_app` | Enable Transfer Family Web App | `bool` | `false` | Browser file transfer portal backed by IAM Identity Center & S3 Access Grants. |
+| `web_app_identity_center_instance_arn` | IAM Identity Center ARN | `string` | `null` | Auto-discovered in region if omitted. |
+| `web_app_endpoint_policy` | Web App endpoint policy | `string` | `"STANDARD"` | Use `"FIPS"` in supported regions for regulated workloads. |
+| `web_app_access_grants` | S3 Access Grants mapping | `map(object)` | `{}` | Map Identity Center users/groups to S3 prefixes (`READ`/`WRITE`/`READWRITE`). |
 
 ### Outputs (`outputs.tf`)
 
@@ -131,6 +146,13 @@ Production-grade, modular Terraform infrastructure for deploying an enterprise-h
 | `s3_bucket_id` | Backend storage S3 bucket name | No |
 | `s3_bucket_arn` | Backend storage S3 bucket ARN | No |
 | `cloudwatch_log_group_arn` | CloudWatch log group capturing SFTP activity | No |
+| `sftp_security_group_id` | VPC endpoint Security Group ID (when VPC endpoint enabled) | No |
+| `on_upload_workflow_id` | Managed Workflow ID for completed uploads | No |
+| `on_partial_upload_workflow_id` | Managed Workflow ID for partial/interrupted uploads | No |
+| `sftp_connector_id` | Outbound SFTP Connector ID (when enabled) | No |
+| `sftp_connector_arn` | Outbound SFTP Connector ARN (when enabled) | No |
+| `web_app_id` | Transfer Family Web App ID (when enabled) | No |
+| `web_app_access_endpoint` | HTTPS browser URL for the Transfer Family Web App (when enabled) | No |
 | `sftp_private_key` | Auto-generated private key for test fallback (`null` when client key supplied) | Yes |
 
 ---

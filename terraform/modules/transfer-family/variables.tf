@@ -69,6 +69,21 @@ variable "endpoint_details" {
   default = null
 }
 
+variable "workflow_details" {
+  description = "Workflow details triggered on file upload and partial upload events"
+  type = object({
+    on_upload = optional(object({
+      execution_role = string
+      workflow_id    = string
+    }))
+    on_partial_upload = optional(object({
+      execution_role = string
+      workflow_id    = string
+    }))
+  })
+  default = null
+}
+
 # -----------------------------------------------------------------------------------------
 # Transfer User Variables
 # -----------------------------------------------------------------------------------------

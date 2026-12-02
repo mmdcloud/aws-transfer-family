@@ -19,6 +19,27 @@ resource "aws_transfer_server" "this" {
     }
   }
 
+  dynamic "workflow_details" {
+    for_each = var.workflow_details != null && (try(var.workflow_details.on_upload, null) != null || try(var.workflow_details.on_partial_upload, null) != null) ? [var.workflow_details] : []
+    content {
+      dynamic "on_upload" {
+        for_each = try(workflow_details.value.on_upload, null) != null ? [workflow_details.value.on_upload] : []
+        content {
+          execution_role = on_upload.value.execution_role
+          workflow_id    = on_upload.value.workflow_id
+        }
+      }
+
+      dynamic "on_partial_upload" {
+        for_each = try(workflow_details.value.on_partial_upload, null) != null ? [workflow_details.value.on_partial_upload] : []
+        content {
+          execution_role = on_partial_upload.value.execution_role
+          workflow_id    = on_partial_upload.value.workflow_id
+        }
+      }
+    }
+  }
+
   tags = merge(
     var.tags,
     {

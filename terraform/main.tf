@@ -228,6 +228,25 @@ module "sftp_sg" {
 }
 
 # -----------------------------------------------------------------------------------------
+# Managed Workflows Configuration (Post-Upload Processing & Partial Upload Tagging)
+# -----------------------------------------------------------------------------------------
+module "transfer_workflow" {
+  source = "./modules/transfer-workflow"
+  count  = var.enable_workflow ? 1 : 0
+
+  name_prefix         = "sftp-server"
+  source_bucket_id    = module.storage_bucket.id
+  source_bucket_arn   = module.storage_bucket.arn
+  enable_archive_copy = var.enable_workflow_archive_copy
+  archive_prefix      = var.workflow_archive_prefix
+  custom_lambda_arn   = var.workflow_custom_lambda_arn
+
+  tags = {
+    Environment = "production"
+  }
+}
+
+# -----------------------------------------------------------------------------------------
 # Transfer family configuration (Production Security Hardened)
 # -----------------------------------------------------------------------------------------
 module "transfer_family" {
@@ -246,6 +265,17 @@ module "transfer_family" {
     vpc_id             = var.vpc_id
     subnet_ids         = var.subnet_ids
     security_group_ids = [module.sftp_sg[0].id]
+  } : null
+
+  workflow_details = var.enable_workflow ? {
+    on_upload = {
+      execution_role = module.transfer_workflow[0].execution_role_arn
+      workflow_id    = module.transfer_workflow[0].on_upload_workflow_id
+    }
+    on_partial_upload = {
+      execution_role = module.transfer_workflow[0].execution_role_arn
+      workflow_id    = module.transfer_workflow[0].on_partial_upload_workflow_id
+    }
   } : null
 
   # User Configuration (Sandboxed Logical Home Directory)
@@ -269,6 +299,56 @@ module "transfer_family" {
   # Tags
   tags = {
     Name        = "sftp-server"
+    Environment = "production"
+  }
+}
+
+# -----------------------------------------------------------------------------------------
+# Outbound SFTP Connector (Partner-to-S3 / S3-to-Partner Automated Transfers)
+# -----------------------------------------------------------------------------------------
+module "transfer_connector" {
+  source = "./modules/transfer-connector"
+  count  = var.enable_sftp_connector ? 1 : 0
+
+  connector_name                         = var.connector_name
+  url                                    = var.connector_url
+  trusted_host_keys                      = var.connector_trusted_host_keys
+  security_policy_name                   = var.connector_security_policy_name
+  s3_bucket_arn                          = module.storage_bucket.arn
+  user_secret_id                         = var.connector_user_secret_id
+  connector_username                     = var.connector_username
+  connector_private_key                  = var.connector_private_key
+  connector_password                     = var.connector_password
+  vpc_lattice_resource_configuration_arn = var.connector_vpc_lattice_resource_configuration_arn
+  log_retention_days                     = var.log_retention_days
+
+  tags = {
+    Environment = "production"
+  }
+}
+
+# -----------------------------------------------------------------------------------------
+# Transfer Family Web App (Browser Portal with IAM Identity Center & S3 Access Grants)
+# -----------------------------------------------------------------------------------------
+module "transfer_web_app" {
+  source = "./modules/transfer-web-app"
+  count  = var.enable_web_app ? 1 : 0
+
+  web_app_name                  = var.web_app_name
+  bucket_id                     = module.storage_bucket.id
+  bucket_arn                    = module.storage_bucket.arn
+  identity_center_instance_arn  = var.web_app_identity_center_instance_arn
+  endpoint_policy               = var.web_app_endpoint_policy
+  provisioned_units             = var.web_app_provisioned_units
+  enable_vpc_endpoint           = var.web_app_enable_vpc_endpoint
+  vpc_id                        = var.web_app_vpc_id
+  subnet_ids                    = var.web_app_subnet_ids
+  allowed_cidr_blocks           = var.web_app_allowed_cidr_blocks
+  create_access_grants_instance = var.web_app_create_access_grants_instance
+  access_grants                 = var.web_app_access_grants
+  portal_title                  = var.web_app_portal_title
+
+  tags = {
     Environment = "production"
   }
 }

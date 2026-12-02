@@ -28,6 +28,36 @@ output "sftp_security_group_id" {
   value       = var.enable_vpc_endpoint ? module.sftp_sg[0].id : null
 }
 
+output "on_upload_workflow_id" {
+  description = "AWS Transfer Family Workflow ID triggered on completed uploads"
+  value       = var.enable_workflow ? module.transfer_workflow[0].on_upload_workflow_id : null
+}
+
+output "on_partial_upload_workflow_id" {
+  description = "AWS Transfer Family Workflow ID triggered on partial/interrupted uploads"
+  value       = var.enable_workflow ? module.transfer_workflow[0].on_partial_upload_workflow_id : null
+}
+
+output "sftp_connector_id" {
+  description = "ID of the outbound SFTP Connector (null if disabled)"
+  value       = var.enable_sftp_connector ? module.transfer_connector[0].connector_id : null
+}
+
+output "sftp_connector_arn" {
+  description = "ARN of the outbound SFTP Connector (null if disabled)"
+  value       = var.enable_sftp_connector ? module.transfer_connector[0].connector_arn : null
+}
+
+output "web_app_id" {
+  description = "ID of the Transfer Family Web App (null if disabled)"
+  value       = var.enable_web_app ? module.transfer_web_app[0].web_app_id : null
+}
+
+output "web_app_access_endpoint" {
+  description = "HTTPS browser URL for the Transfer Family Web App (null if disabled)"
+  value       = var.enable_web_app ? module.transfer_web_app[0].access_endpoint : null
+}
+
 output "sftp_private_key" {
   description = "Auto-generated private key for testing/dev fallback (null when client-provided key is used)"
   value       = length(tls_private_key.tls_private_key) > 0 ? tls_private_key.tls_private_key[0].private_key_pem : null

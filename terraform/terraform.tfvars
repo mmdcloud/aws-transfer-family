@@ -15,3 +15,30 @@ sftp_user_name = "sftp-user"
 
 # 3. Observability
 # log_retention_days = 90
+
+# 4. Managed Workflow Configuration (Enabled by default)
+# enable_workflow              = true
+# enable_workflow_archive_copy = true
+# workflow_archive_prefix      = "processed/"
+# workflow_custom_lambda_arn   = "arn:aws:lambda:us-east-1:123456789012:function:sftp-malware-scanner"
+
+# 5. Outbound SFTP Connector (Set enable_sftp_connector = true and provide partner details)
+# enable_sftp_connector       = true
+# connector_url               = "sftp://sftp.partner.example.com"
+# connector_trusted_host_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI..."]
+# connector_username          = "partner-outbound-user"
+# connector_private_key       = "-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----"
+
+# 6. Transfer Family Web App (Requires AWS IAM Identity Center enabled in the region)
+# enable_web_app                        = true
+# web_app_identity_center_instance_arn  = "arn:aws:sso:::instance/ssoins-xxxxxxxxxxxxxxxx"
+# web_app_create_access_grants_instance = true
+# web_app_portal_title                  = "Enterprise Secure File Transfer Portal"
+# web_app_access_grants = {
+#   sftp_team = {
+#     grantee_type       = "DIRECTORY_GROUP"
+#     grantee_identifier = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+#     permission         = "READWRITE"
+#     s3_sub_prefix      = "home/*"
+#   }
+# }

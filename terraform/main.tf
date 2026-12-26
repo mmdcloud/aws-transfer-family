@@ -182,6 +182,7 @@ module "transfer_logging_role" {
         Effect = "Allow"
         Action = [
           "logs:CreateLogStream",
+          "logs:DescribeLogStreams",
           "logs:PutLogEvents"
         ]
         Resource = "${module.transfer_logs.arn}:*"
@@ -247,19 +248,20 @@ module "transfer_workflow" {
 }
 
 # -----------------------------------------------------------------------------------------
-# Transfer family configuration (Production Security Hardened)
+# Transfer family configuration
 # -----------------------------------------------------------------------------------------
 module "transfer_family" {
   source = "./modules/transfer-family"
 
   # Server Configuration
-  server_name            = "sftp-server"
-  identity_provider_type = "SERVICE_MANAGED"
-  protocols              = ["SFTP"]
-  endpoint_type          = var.enable_vpc_endpoint ? "VPC" : "PUBLIC"
-  domain                 = "S3"
-  logging_role_arn       = module.transfer_logging_role.arn
-  security_policy_name   = "TransferSecurityPolicy-2024-01"
+  server_name                 = "sftp-server"
+  identity_provider_type      = "SERVICE_MANAGED"
+  protocols                   = ["SFTP"]
+  endpoint_type               = var.enable_vpc_endpoint ? "VPC" : "PUBLIC"
+  domain                      = "S3"
+  logging_role_arn            = module.transfer_logging_role.arn
+  structured_log_destinations = ["${module.transfer_logs.arn}:*"]
+  security_policy_name        = "TransferSecurityPolicy-2024-01"
 
   endpoint_details = var.enable_vpc_endpoint ? {
     vpc_id             = var.vpc_id
@@ -354,21 +356,243 @@ module "transfer_web_app" {
 }
 
 # -----------------------------------------------------------------------------------------
-# Observability: CloudWatch Alarm for SFTP Authentication Failures
+# Observability: SNS Alert Topic, Structured Log Metric Filters & CloudWatch Alarms
 # -----------------------------------------------------------------------------------------
+resource "aws_sns_topic" "transfer_alerts" {
+  name              = "aws-transfer-family-alerts"
+  kms_master_key_id = "alias/aws/sns"
+
+  tags = {
+    Name        = "aws-transfer-family-alerts"
+    Environment = "production"
+  }
+}
+
+resource "aws_sns_topic_subscription" "alert_email" {
+  count     = var.alert_email != null && var.alert_email != "" ? 1 : 0
+  topic_arn = aws_sns_topic.transfer_alerts.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+
+locals {
+  effective_alarm_actions = distinct(concat([aws_sns_topic.transfer_alerts.arn], var.alarm_sns_topic_arns))
+}
+
+# Log Metric Filter: Authentication Failures from Structured JSON Logs
+resource "aws_cloudwatch_log_metric_filter" "auth_failures" {
+  name           = "sftp-auth-failures"
+  log_group_name = module.transfer_logs.name
+  pattern        = "{ $.activity-type = \"AUTH_FAILURE\" }"
+
+  metric_transformation {
+    name      = "AuthFailures"
+    namespace = "TransferFamily/CustomMetrics"
+    value     = "1"
+  }
+}
+
+# Log Metric Filter: Transfer / Operation Errors from Structured JSON Logs
+resource "aws_cloudwatch_log_metric_filter" "transfer_errors" {
+  name           = "sftp-transfer-errors"
+  log_group_name = module.transfer_logs.name
+  pattern        = "{ $.activity-type = \"ERROR\" }"
+
+  metric_transformation {
+    name      = "TransferErrors"
+    namespace = "TransferFamily/CustomMetrics"
+    value     = "1"
+  }
+}
+
+# 1. Security Alarm: Brute-Force / Repeated Authentication Failures
 module "transfer_auth_failure_alarm" {
   source              = "./modules/cloudwatch/cloudwatch-alarm"
   alarm_name          = "sftp-auth-failures-high"
   alarm_description   = "Triggers when SFTP authentication failures exceed threshold (potential brute-force attempt)"
   comparison_operator = "GreaterThanOrEqualToThreshold"
   evaluation_periods  = 1
-  metric_name         = "SFTPAuthenticationFailures"
+  metric_name         = aws_cloudwatch_log_metric_filter.auth_failures.metric_transformation[0].name
+  namespace           = aws_cloudwatch_log_metric_filter.auth_failures.metric_transformation[0].namespace
+  period              = 300
+  statistic           = "Sum"
+  threshold           = var.alarm_auth_failure_threshold
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.effective_alarm_actions
+  ok_actions          = local.effective_alarm_actions
+  dimensions          = {}
+}
+
+# 2. Operational Alarm: SFTP Transfer / Permission / Storage Errors
+module "transfer_error_alarm" {
+  source              = "./modules/cloudwatch/cloudwatch-alarm"
+  alarm_name          = "sftp-transfer-errors-high"
+  alarm_description   = "Triggers when SFTP sessions encounter ERROR events (S3 permission issues, KMS failures, or aborted operations)"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = aws_cloudwatch_log_metric_filter.transfer_errors.metric_transformation[0].name
+  namespace           = aws_cloudwatch_log_metric_filter.transfer_errors.metric_transformation[0].namespace
+  period              = 300
+  statistic           = "Sum"
+  threshold           = var.alarm_transfer_error_threshold
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.effective_alarm_actions
+  ok_actions          = local.effective_alarm_actions
+  dimensions          = {}
+}
+
+# 3. Pipeline Alarm: On-Upload Managed Workflow Failures
+module "transfer_workflow_upload_failed_alarm" {
+  source              = "./modules/cloudwatch/cloudwatch-alarm"
+  count               = var.enable_workflow ? 1 : 0
+  alarm_name          = "sftp-on-upload-workflow-failed"
+  alarm_description   = "Triggers immediately when a post-upload managed workflow execution fails"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "OnUploadExecutionsFailed"
   namespace           = "AWS/Transfer"
   period              = 300
   statistic           = "Sum"
-  threshold           = 5
-  alarm_actions       = []
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.effective_alarm_actions
+  ok_actions          = local.effective_alarm_actions
   dimensions = {
     ServerId = module.transfer_family.server_id
   }
+}
+
+# 4. Pipeline Alarm: On-Partial-Upload Managed Workflow Failures
+module "transfer_workflow_partial_failed_alarm" {
+  source              = "./modules/cloudwatch/cloudwatch-alarm"
+  count               = var.enable_workflow ? 1 : 0
+  alarm_name          = "sftp-on-partial-upload-workflow-failed"
+  alarm_description   = "Triggers when an on-partial-upload managed workflow execution fails"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "OnPartialUploadExecutionsFailed"
+  namespace           = "AWS/Transfer"
+  period              = 300
+  statistic           = "Sum"
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.effective_alarm_actions
+  ok_actions          = local.effective_alarm_actions
+  dimensions = {
+    ServerId = module.transfer_family.server_id
+  }
+}
+
+# 5. Reliability Alarm: Spike in Interrupted / Partial File Uploads
+module "transfer_partial_upload_spike_alarm" {
+  source              = "./modules/cloudwatch/cloudwatch-alarm"
+  count               = var.enable_workflow ? 1 : 0
+  alarm_name          = "sftp-partial-uploads-spike"
+  alarm_description   = "Triggers when multiple interrupted/partial SFTP uploads occur within 5 minutes"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "OnPartialUploadExecutionsStarted"
+  namespace           = "AWS/Transfer"
+  period              = 300
+  statistic           = "Sum"
+  threshold           = var.alarm_partial_upload_threshold
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.effective_alarm_actions
+  ok_actions          = local.effective_alarm_actions
+  dimensions = {
+    ServerId = module.transfer_family.server_id
+  }
+}
+
+# 6. Security / Cost Alarm: Abnormal High Egress (BytesOut)
+module "transfer_high_egress_alarm" {
+  source              = "./modules/cloudwatch/cloudwatch-alarm"
+  alarm_name          = "sftp-high-egress-bytes-out"
+  alarm_description   = "Triggers when SFTP outbound download volume exceeds threshold (potential data exfiltration or unexpected bulk download)"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "BytesOut"
+  namespace           = "AWS/Transfer"
+  period              = 300
+  statistic           = "Sum"
+  threshold           = var.alarm_high_egress_bytes_threshold
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.effective_alarm_actions
+  ok_actions          = local.effective_alarm_actions
+  dimensions = {
+    ServerId = module.transfer_family.server_id
+  }
+}
+
+# 7. Cost / Flood Alarm: Abnormal High Ingress (BytesIn)
+module "transfer_high_ingress_alarm" {
+  source              = "./modules/cloudwatch/cloudwatch-alarm"
+  alarm_name          = "sftp-high-ingress-bytes-in"
+  alarm_description   = "Triggers when SFTP inbound upload volume exceeds threshold in 5 minutes"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "BytesIn"
+  namespace           = "AWS/Transfer"
+  period              = 300
+  statistic           = "Sum"
+  threshold           = var.alarm_high_ingress_bytes_threshold
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.effective_alarm_actions
+  ok_actions          = local.effective_alarm_actions
+  dimensions = {
+    ServerId = module.transfer_family.server_id
+  }
+}
+
+# 8. SLA Alarm (Optional): Zero Uploads Over 24 Hours (Missed Partner Feed)
+module "transfer_inactivity_alarm" {
+  source              = "./modules/cloudwatch/cloudwatch-alarm"
+  count               = var.enable_inactivity_alarm ? 1 : 0
+  alarm_name          = "sftp-zero-uploads-24h"
+  alarm_description   = "Triggers if zero files are uploaded to the SFTP server over a 24-hour period"
+  comparison_operator = "LessThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "FilesIn"
+  namespace           = "AWS/Transfer"
+  period              = 86400
+  statistic           = "Sum"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+  alarm_actions       = local.effective_alarm_actions
+  ok_actions          = local.effective_alarm_actions
+  dimensions = {
+    ServerId = module.transfer_family.server_id
+  }
+}
+
+# 9. Outbound SFTP Connector Error Alarm (Enabled when connector is active)
+resource "aws_cloudwatch_log_metric_filter" "connector_errors" {
+  count          = var.enable_sftp_connector ? 1 : 0
+  name           = "sftp-connector-errors"
+  log_group_name = module.transfer_connector[0].connector_log_group_name
+  pattern        = "?ERROR ?FAILED"
+
+  metric_transformation {
+    name      = "ConnectorErrors"
+    namespace = "TransferFamily/CustomMetrics"
+    value     = "1"
+  }
+}
+
+module "transfer_connector_error_alarm" {
+  source              = "./modules/cloudwatch/cloudwatch-alarm"
+  count               = var.enable_sftp_connector ? 1 : 0
+  alarm_name          = "sftp-connector-errors-high"
+  alarm_description   = "Triggers when the outbound SFTP connector logs transfer or connection failures"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = aws_cloudwatch_log_metric_filter.connector_errors[0].metric_transformation[0].name
+  namespace           = aws_cloudwatch_log_metric_filter.connector_errors[0].metric_transformation[0].namespace
+  period              = 300
+  statistic           = "Sum"
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.effective_alarm_actions
+  ok_actions          = local.effective_alarm_actions
+  dimensions          = {}
 }

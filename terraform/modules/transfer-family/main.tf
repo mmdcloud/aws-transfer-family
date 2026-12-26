@@ -2,12 +2,13 @@
 # Transfer Family Server
 # -----------------------------------------------------------------------------------------
 resource "aws_transfer_server" "this" {
-  identity_provider_type = var.identity_provider_type
-  protocols              = var.protocols
-  endpoint_type          = var.endpoint_type
-  domain                 = var.domain
-  logging_role           = var.logging_role_arn
-  security_policy_name   = var.security_policy_name
+  identity_provider_type      = var.identity_provider_type
+  protocols                   = var.protocols
+  endpoint_type               = var.endpoint_type
+  domain                      = var.domain
+  logging_role                = var.logging_role_arn
+  structured_log_destinations = var.structured_log_destinations
+  security_policy_name        = var.security_policy_name
 
   dynamic "endpoint_details" {
     for_each = var.endpoint_type == "VPC" && var.endpoint_details != null ? [var.endpoint_details] : []

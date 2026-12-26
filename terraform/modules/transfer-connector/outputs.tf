@@ -18,6 +18,11 @@ output "connector_log_group_arn" {
   value       = aws_cloudwatch_log_group.connector_logs.arn
 }
 
+output "connector_log_group_name" {
+  description = "CloudWatch log group name for connector transfer logs"
+  value       = aws_cloudwatch_log_group.connector_logs.name
+}
+
 output "access_role_arn" {
   description = "IAM access role ARN used by the connector"
   value       = aws_iam_role.connector_access.arn

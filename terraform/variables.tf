@@ -52,6 +52,57 @@ variable "log_retention_days" {
 }
 
 # -----------------------------------------------------------------------------------------
+# CloudWatch Alarms & SNS Alerting Configuration
+# -----------------------------------------------------------------------------------------
+variable "alert_email" {
+  description = "Optional email address to subscribe to the SFTP alerts SNS topic (requires confirmation)"
+  type        = string
+  default     = null
+}
+
+variable "alarm_sns_topic_arns" {
+  description = "Additional existing SNS topic ARNs to notify on CloudWatch alarms (e.g., Slack/PagerDuty)"
+  type        = list(string)
+  default     = []
+}
+
+variable "alarm_auth_failure_threshold" {
+  description = "Failed authentication attempts in 5 minutes before triggering alarm"
+  type        = number
+  default     = 5
+}
+
+variable "alarm_transfer_error_threshold" {
+  description = "SFTP transfer errors in 5 minutes before triggering alarm"
+  type        = number
+  default     = 3
+}
+
+variable "alarm_partial_upload_threshold" {
+  description = "Interrupted/partial uploads in 5 minutes before triggering alarm"
+  type        = number
+  default     = 3
+}
+
+variable "alarm_high_egress_bytes_threshold" {
+  description = "Bytes downloaded (BytesOut) in 5 minutes before triggering data exfiltration/spike alarm (default 1 GB)"
+  type        = number
+  default     = 1073741824
+}
+
+variable "alarm_high_ingress_bytes_threshold" {
+  description = "Bytes uploaded (BytesIn) in 5 minutes before triggering high ingress alarm (default 5 GB)"
+  type        = number
+  default     = 5368709120
+}
+
+variable "enable_inactivity_alarm" {
+  description = "Alert if zero files are uploaded over a 24-hour window (useful for SLA-bound partner feeds)"
+  type        = bool
+  default     = false
+}
+
+# -----------------------------------------------------------------------------------------
 # Managed Workflow Configuration
 # -----------------------------------------------------------------------------------------
 variable "enable_workflow" {

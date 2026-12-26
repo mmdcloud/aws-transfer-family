@@ -23,6 +23,26 @@ output "cloudwatch_log_group_arn" {
   value       = module.transfer_logs.arn
 }
 
+output "alerts_sns_topic_arn" {
+  description = "SNS Topic ARN receiving all CloudWatch Transfer Family alarm notifications"
+  value       = aws_sns_topic.transfer_alerts.arn
+}
+
+output "cloudwatch_alarm_names" {
+  description = "List of active CloudWatch alarm names monitoring the SFTP infrastructure"
+  value = compact([
+    module.transfer_auth_failure_alarm.name,
+    module.transfer_error_alarm.name,
+    var.enable_workflow ? module.transfer_workflow_upload_failed_alarm[0].name : "",
+    var.enable_workflow ? module.transfer_workflow_partial_failed_alarm[0].name : "",
+    var.enable_workflow ? module.transfer_partial_upload_spike_alarm[0].name : "",
+    module.transfer_high_egress_alarm.name,
+    module.transfer_high_ingress_alarm.name,
+    var.enable_inactivity_alarm ? module.transfer_inactivity_alarm[0].name : "",
+    var.enable_sftp_connector ? module.transfer_connector_error_alarm[0].name : ""
+  ])
+}
+
 output "sftp_security_group_id" {
   description = "ID of the security group attached to the VPC endpoint (null if VPC endpoint is disabled)"
   value       = var.enable_vpc_endpoint ? module.sftp_sg[0].id : null

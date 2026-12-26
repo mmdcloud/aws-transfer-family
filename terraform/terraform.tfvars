@@ -13,8 +13,15 @@ sftp_user_name = "sftp-user"
 # subnet_ids          = ["subnet-xxxxxxxx", "subnet-yyyyyyyy"]
 # allowed_cidr_blocks = ["203.0.113.0/24"] # Authorized partner/client IP CIDRs
 
-# 3. Observability
-# log_retention_days = 90
+# 3. Observability & Alerting
+# log_retention_days                 = 90
+# alert_email                        = "secops@company.com"
+# alarm_auth_failure_threshold       = 5
+# alarm_transfer_error_threshold     = 3
+# alarm_partial_upload_threshold     = 3
+# alarm_high_egress_bytes_threshold  = 1073741824 # 1 GB / 5 min
+# alarm_high_ingress_bytes_threshold = 5368709120 # 5 GB / 5 min
+# enable_inactivity_alarm            = false
 
 # 4. Managed Workflow Configuration (Enabled by default)
 # enable_workflow              = true

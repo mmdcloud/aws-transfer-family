@@ -11,6 +11,7 @@ resource "aws_cloudwatch_metric_alarm" "alarm" {
   alarm_actions       = var.alarm_actions
   ok_actions          = var.ok_actions
   dimensions          = var.dimensions
+  treat_missing_data  = var.treat_missing_data
   tags = {
     Name = var.alarm_name
   }

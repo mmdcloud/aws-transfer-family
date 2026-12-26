@@ -52,6 +52,12 @@ variable "logging_role_arn" {
   type        = string
 }
 
+variable "structured_log_destinations" {
+  description = "Set of CloudWatch Log Group ARNs (with :*) for structured JSON logging"
+  type        = list(string)
+  default     = null
+}
+
 variable "security_policy_name" {
   description = "Specifies the name of the security policy that is attached to the server"
   type        = string

@@ -25,7 +25,7 @@ output "cloudwatch_log_group_arn" {
 
 output "alerts_sns_topic_arn" {
   description = "SNS Topic ARN receiving all CloudWatch Transfer Family alarm notifications"
-  value       = aws_sns_topic.transfer_alerts.arn
+  value       = module.transfer_alerts.topic_arn
 }
 
 output "cloudwatch_alarm_names" {

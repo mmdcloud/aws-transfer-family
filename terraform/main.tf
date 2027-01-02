@@ -358,9 +358,15 @@ module "transfer_web_app" {
 # -----------------------------------------------------------------------------------------
 # Observability: SNS Alert Topic, Structured Log Metric Filters & CloudWatch Alarms
 # -----------------------------------------------------------------------------------------
-resource "aws_sns_topic" "transfer_alerts" {
-  name              = "aws-transfer-family-alerts"
-  kms_master_key_id = "alias/aws/sns"
+module "transfer_alerts" {
+  source     = "./modules/sns"
+  topic_name = "aws-transfer-family-alerts"
+  subscriptions = var.alert_email != null && var.alert_email != "" ? [
+    {
+      protocol = "email"
+      endpoint = var.alert_email
+    }
+  ] : []
 
   tags = {
     Name        = "aws-transfer-family-alerts"
@@ -368,15 +374,8 @@ resource "aws_sns_topic" "transfer_alerts" {
   }
 }
 
-resource "aws_sns_topic_subscription" "alert_email" {
-  count     = var.alert_email != null && var.alert_email != "" ? 1 : 0
-  topic_arn = aws_sns_topic.transfer_alerts.arn
-  protocol  = "email"
-  endpoint  = var.alert_email
-}
-
 locals {
-  effective_alarm_actions = distinct(concat([aws_sns_topic.transfer_alerts.arn], var.alarm_sns_topic_arns))
+  effective_alarm_actions = distinct(concat([module.transfer_alerts.topic_arn], var.alarm_sns_topic_arns))
 }
 
 # Log Metric Filter: Authentication Failures from Structured JSON Logs
